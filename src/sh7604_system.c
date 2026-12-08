@@ -225,9 +225,12 @@ Sh7604SystemWrite sh7604_system_write(Sh7604System *system, uint32_t address,
         system->serial_baud = (uint8_t)value;
         return SH7604_SYSTEM_WRITTEN;
     case SH7604_SERIAL_CONTROL:
-        /* The machine has no serial interrupt source wired yet. */
+        /* Transmit with the serial interrupts enabled is refused while no
+           serial interrupt source is wired: the register is implemented, so
+           the access is rejected rather than unmapped, and nothing is
+           written. */
         if ((value & SERIAL_TE) && (value & (SERIAL_TIE | SERIAL_TEIE)))
-            return SH7604_SYSTEM_UNMAPPED;
+            return SH7604_SYSTEM_REJECTED;
         system->serial_control = (uint8_t)value;
         if (!(value & SERIAL_TE)) {
             system->serial_deadline = 0;
@@ -255,4 +258,15 @@ Sh7604SystemWrite sh7604_system_write(Sh7604System *system, uint32_t address,
     default:
         return SH7604_SYSTEM_UNMAPPED;
     }
+}
+
+bool sh7604_system_word_lanes(uint32_t address, uint16_t value, Sh7604SystemLane lanes[2])
+{
+    if ((address & 1) || address - UINT32_C(0xFFFFFE00) >= 0x100)
+        return false;
+    lanes[0].address = address;
+    lanes[0].value = (uint8_t)(value >> 8);
+    lanes[1].address = address + 1;
+    lanes[1].value = (uint8_t)value;
+    return true;
 }

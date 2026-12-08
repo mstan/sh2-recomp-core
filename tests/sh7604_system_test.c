@@ -56,6 +56,32 @@ int main(void)
     assert(sh7604_system_read(&system, SH7604_INTERRUPT_CONTROL, 2, &value) && value == 0x8101);
     assert(sh7604_system_write(&system, 0xfffffe68, 2, 0xffff) == SH7604_SYSTEM_WRITTEN);
     assert(sh7604_system_read(&system, 0xfffffe68, 2, &value) && value == 0x7f00);
+    /* An aligned word in the 8-bit on-chip module area is two byte lanes, the
+       even address carrying the high byte; odd and outside addresses have none. */
+    Sh7604SystemLane lanes[2];
+    assert(sh7604_system_word_lanes(SH7604_SERIAL_CONTROL, 0x1234, lanes));
+    assert(lanes[0].address == SH7604_SERIAL_CONTROL && lanes[0].value == 0x12);
+    assert(lanes[1].address == SH7604_SERIAL_TX && lanes[1].value == 0x34);
+    assert(!sh7604_system_word_lanes(SH7604_SERIAL_MODE + 1, 0x1234, lanes));
+    assert(!sh7604_system_word_lanes(SH7604_SERIAL_MODE - 2, 0x1234, lanes));
+    assert(!sh7604_system_word_lanes(0xffffff00, 0x1234, lanes));
+    /* The nonzero lanes land in two different registers, which tells the
+       even-high lane order apart from the even-low one. */
+    assert(sh7604_system_word_lanes(SH7604_SERIAL_MODE, 0x1234, lanes));
+    assert(sh7604_system_write(&system, lanes[0].address, 1, lanes[0].value) == SH7604_SYSTEM_WRITTEN);
+    assert(sh7604_system_write(&system, lanes[1].address, 1, lanes[1].value) == SH7604_SYSTEM_WRITTEN);
+    assert(sh7604_system_read(&system, SH7604_SERIAL_MODE, 1, &value) && value == 0x12);
+    assert(sh7604_system_read(&system, SH7604_SERIAL_BAUD, 1, &value) && value == 0x34);
+    /* The register layer still maps only single bytes in this area; the word
+       split stays the consumer's job. */
+    assert(sh7604_system_write(&system, SH7604_SERIAL_MODE, 2, 0x1234) == SH7604_SYSTEM_UNMAPPED);
+    /* The serial control register refuses transmit with its serial interrupts
+       enabled while no serial interrupt source is wired: an implemented access
+       is rejected rather than unmapped, and leaves the register unchanged. */
+    assert(sh7604_system_write(&system, SH7604_SERIAL_CONTROL, 1, 0xa0) == SH7604_SYSTEM_REJECTED);
+    assert(sh7604_system_write(&system, SH7604_SERIAL_CONTROL, 1, 0x24) == SH7604_SYSTEM_REJECTED);
+    assert(sh7604_system_read(&system, SH7604_SERIAL_CONTROL, 1, &value) && value == 0x20);
+    assert(sh7604_system_write(&system, 0xfffffe06, 1, 0x5a) == SH7604_SYSTEM_UNMAPPED);
     sh7604_system_power_on(&system);
     assert(sh7604_system_read(&system, SH7604_INTERRUPT_PRIORITY_A, 2, &value) && value == 0);
     assert(sh7604_system_read(&system, SH7604_CACHE_CONTROL, 1, &value) && value == 0);

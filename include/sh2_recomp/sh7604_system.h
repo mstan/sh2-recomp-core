@@ -35,10 +35,18 @@ typedef enum {
 } Sh7604WatchdogEvent;
 
 typedef enum {
-    SH7604_SYSTEM_UNMAPPED,
+    SH7604_SYSTEM_UNMAPPED, /* No register is mapped at this address. */
     SH7604_SYSTEM_WRITTEN,
-    SH7604_SYSTEM_CACHE_PURGE
+    SH7604_SYSTEM_CACHE_PURGE,
+    /* An implemented register refused the value; nothing was written. */
+    SH7604_SYSTEM_REJECTED
 } Sh7604SystemWrite;
+
+/* One byte lane of a word access to the 8-bit on-chip module area. */
+typedef struct {
+    uint32_t address;
+    uint8_t value;
+} Sh7604SystemLane;
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,9 +61,22 @@ bool sh7604_system_read(const Sh7604System *system, uint32_t address,
                         unsigned size, uint32_t *value);
 
 /* Apply operating-mode changes and clear cache validity and replacement
- * state when the result requests a purge. CP itself reads as zero. */
+ * state when the result requests a purge. CP itself reads as zero.
+ * SH7604_SYSTEM_REJECTED means an implemented register refused the value and
+ * nothing was written; SH7604_SYSTEM_UNMAPPED means no register is mapped. */
 Sh7604SystemWrite sh7604_system_write(Sh7604System *system, uint32_t address,
                                      unsigned size, uint32_t value);
+
+/* Split an aligned word access into the two byte lanes the bus carries it as:
+ * the even address takes bits 15-8 and the odd one bits 7-0, the big-endian
+ * lane order of every other SH-2 data access. False outside the 8-bit on-chip
+ * module area (0xFFFFFE00-0xFFFFFEFF) or on an unaligned address. The 8-bit
+ * modules have one byte register per address, and the manual does not specify
+ * the word behavior of every register in this area, so the library fixes this
+ * lane order for every consumer; a data word of zero does not distinguish the
+ * even-high from the even-low interpretation, so consumers pinning the order
+ * must use nonzero bytes. */
+bool sh7604_system_word_lanes(uint32_t address, uint16_t value, Sh7604SystemLane lanes[2]);
 
 #ifdef __cplusplus
 }
